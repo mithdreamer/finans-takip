@@ -25,6 +25,7 @@
     sabit: [["Ev kirası", "ev", "Kira"], ["Aidat", "ev", "Aidat"], ["Elektrik", "fatura", "Elektrik", true], ["Su", "fatura", "Su", true], ["Doğalgaz", "fatura", "Doğalgaz", true],
       ["İnternet", "fatura", "İnternet"], ["Cep telefonu", "fatura", "Telefon", true], ["Okul", "egitim", "Okul"], ["Kurs", "egitim", "Kurs"], ["Sağlık sigortası", "saglik", "Sigorta"], ["Otopark", "ulasim", "Otopark"]],
   };
+  HAZIR.kart = ["Bonus", "Maximum", "World", "Axess", "Bankkart", "Paraf", "CardFinans", "Vakıfbank Worldcard", "Enpara", "ING", "TEB", "Şekerbank", "Miles&Smiles", "Shop&Fly", "Troy"].map((a) => [a]);
   const iki = (n) => String(n).padStart(2, "0");
   const iso = (y, a, g) => `${y}-${iki(a)}-${iki(g)}`;
   const bugun = () => { const d = new Date(); return iso(d.getFullYear(), d.getMonth() + 1, d.getDate()); };
@@ -178,6 +179,47 @@
     };
   }
 
+  // Taksitli alışverişin kaçıncı taksiti olduğu; tek çekimde null.
+  function taksitBilgi(d, r) {
+    if (r.taksitSayi) return { no: r.taksitNo, say: r.taksitSayi };
+    if (!r.grup) return null;
+    const l = (d.tum || d).kayitlar.filter((x) => x.grup === r.grup).sort((a, b) => (a.tarih < b.tarih ? -1 : 1));
+    return { no: l.indexOf(r) + 1, say: l.length };
+  }
+  // Son ödeme günü verilen aya düşen ekstre: dönemi, harcamaları, tek çekim ve taksit toplamları.
+  function kartDonem(d, k, ay, gun) {
+    const tum = d.tum || d, sonOdeme = ayEkle(ay + "-01", 0, k.odeme);
+    let kesim = ayEkle(ay + "-01", 0, k.kesim);
+    if (kesim >= sonOdeme) kesim = ayEkle(ay + "-01", -1, k.kesim);
+    const bas = ayEkle(kesim, -1, k.kesim), yon = "kart:" + k.id, icinde = (t) => t > bas && t <= kesim;
+    const l = tum.kayitlar.filter((r) => r.tur === "gider" && r.yontem === yon && icinde(r.tarih));
+    for (const p of tum.planlar) if (p.tur !== "gelir" && p.yontem === yon) for (const o of olaylar(p, kesim)) if (icinde(o.tarih)) l.push({ ...plandanKayit(p, o, "planli"), id: p.id });
+    l.sort((a, b) => (a.tarih < b.tarih ? 1 : a.tarih > b.tarih ? -1 : 0));
+    const s = { ay, bas: gunEkle(bas, 1), kesim, sonOdeme, kayitlar: l, toplam: 0, tek: 0, taksitli: 0, kalan: 0 };
+    for (const r of l) { s.toplam += r.tutar; s[r.grup ? "taksitli" : "tek"] += r.tutar; }
+    // Yalnızca en son kesilen ekstrenin borcu istenir; daha eskilerin kalanı ona devreder.
+    const son = kartDurum(d, k, gun);
+    s.durum = kesim > gun ? "acik" : kesim < son.kesim ? "eski" : (k.detayli ? son.ekstre > 0 : !son.odendi) ? "bekliyor" : "odendi";
+    if (s.durum === "bekliyor") s.kalan = son.ekstre;
+    return s;
+  }
+  // Bugün yapılan harcamanın yazılacağı ekstrenin son ödeme ayı.
+  function acikDonem(k, gun) {
+    const bu = ayEkle(gun, 0, k.kesim), kesim = bu >= gun ? bu : ayEkle(gun, 1, k.kesim), so = ayEkle(kesim, 0, k.odeme);
+    return (so > kesim ? so : ayEkle(kesim, 1, k.odeme)).slice(0, 7);
+  }
+  // Ayın giderleri nasıl ödendi: nakit, banka ve her kart için tek çekim/taksit.
+  function yontemler(d, ay) {
+    const m = {};
+    for (const r of d.kayitlar) {
+      if (r.tarih.slice(0, 7) !== ay || !giderMi(d, r)) continue;
+      const y = r.tur === "kart" ? "kart:" + r.kart : r.yontem || "banka", x = (m[y] ||= { yontem: y, toplam: 0, tek: 0, taksitli: 0 });
+      x.toplam += r.tutar;
+      if (r.tur === "gider") x[r.grup ? "taksitli" : "tek"] += r.tutar;
+    }
+    return Object.values(m).sort((a, b) => b.toplam - a.toplam);
+  }
+
   // ---- Özet ----
   // Tek kişinin görünümü. Kart hesapları için verinin tümüne "tum" ile erişilir.
   function kisiSuz(d, kisi) {
@@ -294,8 +336,8 @@
     if (!(n > 1)) return [{ ...kayit, id: kimlik() }];
     const pay = Math.floor(kayit.tutar / n), grup = kimlik();
     return Array.from({ length: n }, (_, i) => ({
-      ...kayit, id: kimlik(), grup, tarih: ayEkle(kayit.tarih, i),
-      tutar: i ? pay : kayit.tutar - pay * (n - 1), aciklama: `${kayit.aciklama} ${i + 1}/${n}`.trim(),
+      ...kayit, id: kimlik(), grup, taksitNo: i + 1, taksitSayi: n, tarih: ayEkle(kayit.tarih, i),
+      tutar: i ? pay : kayit.tutar - pay * (n - 1), aciklama: kayit.aciklama ? `${kayit.aciklama} ${i + 1}/${n}` : "",
     }));
   }
 
@@ -374,7 +416,7 @@
     return d;
   }
 
-  const V = { SURUM, PERIYOT, HAZIR, otoMu, sik, odemeGunleri, ics, bugun, gunEkle, ayEkle, fark, tarihMi, kurus, kimlik, bos, ornek, olayTarihi, planTutar, planli, kisiSuz, olaylar, planIsle, planOde,
+  const V = { SURUM, PERIYOT, HAZIR, otoMu, sik, taksitBilgi, kartDonem, acikDonem, yontemler, odemeGunleri, ics, bugun, gunEkle, ayEkle, fark, tarihMi, kurus, kimlik, bos, ornek, olayTarihi, planTutar, planli, kisiSuz, olaylar, planIsle, planOde,
     planGuncelle, aylikKarsilik, krediDurum, kartMi, kartDurum, giderMi, ozet, yaklasan, taksitlendir, aylar, ekle, dogrula, csv };
   if (typeof module !== "undefined" && module.exports) module.exports = V;
   else kok.V = V;

@@ -79,7 +79,7 @@
   function ekranOzet() {
     if (!D.kayitlar.length && !D.planlar.length && !D.kartlar.length) return `<div class="ust"><h1>Finans Takip</h1></div>
       <section class="blok bos"><h2>Henüz kayıt yok</h2><p>Netflix, kira, elektrik gibi tekrar edenleri bir kez ekle, her ay kendiliğinden listelensin.</p>
-      <button class="dugme" data-a="hazir" data-t="abonelik">Aboneliklerini ekle</button><button class="dugme ikinci" data-a="hazir" data-t="sabit">Kira ve faturalarını ekle</button><button class="dugme ikinci" data-a="kayit">Harcama ekle</button>
+      <button class="dugme" data-a="hazir" data-t="abonelik">Aboneliklerini ekle</button><button class="dugme ikinci" data-a="hazir" data-t="sabit">Kira ve faturalarını ekle</button><button class="dugme ikinci" data-a="hazir" data-t="kart">Kredi kartlarını tanımla</button><button class="dugme ikinci" data-a="kayit">Harcama ekle</button>
       <button class="dugme ikinci" data-a="ornek">Örnek verilerle dene</button></section>`;
     const gun = V.bugun(), d = S(), s = V.ozet(d, G.ay, gun), y = V.yaklasan(d, gun), gelecek = G.ay > gun.slice(0, 7);
     const aylar = Array.from({ length: 12 }, (_, i) => V.ayEkle(gun.slice(0, 7) + "-01", i + 1).slice(0, 7)).map((a) => [a, V.ozet(d, a, gun)]).filter(([, o]) => o.planliGider + o.odenmemis > 0);
@@ -95,12 +95,33 @@
       <button class="dugme ikinci ust-bosluk" data-a="ay-git" data-ay="${G.ay}">${AYLAR[+G.ay.slice(5) - 1]} ödemelerini işaretle</button></section>
     <section class="blok"><h2>Yaklaşan ödemeler</h2>${y.length ? (G.hepsiAcik ? y : y.slice(0, 5)).map(yaklasanSatir).join("") + (y.length > 5 ? `<button class="dugme ikinci" data-a="hepsi">${G.hepsiAcik ? "Daha az göster" : `Tümünü göster (${y.length})`}</button>` : "") : `<p class="soluk">Önümüzdeki ${D.ayar.yaklasan} günde ödeme yok.</p>`}</section>
     ${aylar.length ? `<section class="blok"><h2>Gelecek ayların ödemeleri</h2>${aylar.map(([a, o]) => `<button class="satir ince" data-a="ay-git" data-ay="${a}"><span class="orta"><span>${ayAdi(a)}</span></span><span class="sag">${para(o.planliGider + o.odenmemis)}</span></button>`).join("")}</section>` : ""}
+    ${yontemBlok(d)}
     <section class="blok"><h2>Nereye gitti?</h2>${katlar.length ? katlar.map(([id, t]) => {
       const k = kat(id), yuzde = Math.round((t / s.gider) * 100), b = D.ayar.kisi ? 0 : k.butce, asti = b && t > b;   // bütçe herkesin toplamı içindir
       return `<button class="satir" data-a="kat-git" data-id="${esc(id)}">${simge(k.simge)}<span class="orta"><span>${esc(k.ad)}</span><span class="cubuk ${asti ? "asti" : ""}"><i style="width:${Math.min(100, (t / (b || katlar[0][1])) * 100)}%"></i></span>${b ? `<span class="soluk ${asti ? "gecikti" : ""}">${asti ? `Bütçeyi ${tl(t - b)} aştı` : `Bütçeden ${tl(b - t)} kaldı`}</span>` : ""}</span>
         <span class="sag">${para(t)}<small>%${yuzde}</small></span></button>`;
     }).join("") : '<p class="soluk">Bu ay gider yok.</p>'}</section>`;
   }
+
+  function yontemBlok(d) {
+    const l = V.yontemler(d, G.ay);
+    if (!l.length) return "";
+    return `<section class="blok"><h2>Nasıl ödendi?</h2>${l.map((x) => {
+      const k = V.kartMi(x.yontem) && kart(x.yontem.slice(5)), alt = [x.tek && x.taksitli ? `Tek çekim ${tl(x.tek)}` : "", x.taksitli ? `Taksit ${tl(x.taksitli)}` : ""].filter(Boolean).join(" · ");
+      const ic = `${simge(V.kartMi(x.yontem) ? "💳" : x.yontem === "nakit" ? "💵" : "🏦")}<span class="orta"><span>${esc(yontemAdi(x.yontem))}</span>${V.kartMi(x.yontem) ? `<span class="soluk">${alt || "Tek çekim"}</span>` : ""}</span><span class="sag">${para(x.toplam)}</span>`;
+      return k ? `<button class="satir sar" data-a="kart-ozet" data-id="${esc(k.id)}">${ic}</button>` : `<div class="satir">${ic}</div>`;
+    }).join("")}</section>`;
+  }
+  // Aylık ekranda son ödemesi o aya düşen kart ekstreleri.
+  function ekstreBlok() {
+    if (!["hepsi", "bekliyor", "kartla"].includes(G.tur) || G.kat || G.ara.trim()) return "";
+    const l = S().kartlar.map((k) => [k, V.kartDonem(D, k, G.ay, V.bugun())]).filter(([k, e]) => (e.durum !== "eski" && (G.tur !== "bekliyor" || e.durum === "bekliyor") && (!k.detayli || e.toplam || e.kalan)) || (e.durum === "eski" && e.toplam && G.tur !== "bekliyor"));
+    if (!l.length) return "";
+    return `<h2 class="gun"><span>Kart ekstreleri</span></h2><div class="blok">${l.map(([k, e]) => `<div class="satir sar">${simge("💳")}<button class="ic" data-a="kart-ozet" data-id="${esc(k.id)}" data-ay="${G.ay}"><span class="orta"><span>${esc(k.ad)}</span><span class="soluk">Son ödeme ${tarih(e.sonOdeme)}${kisiEtiketi(k.kisi) ? " · " + esc(kisiEtiketi(k.kisi)) : ""}</span></span>
+      <span class="sag">${k.detayli ? para(e.kalan || e.toplam) : ""}<small class="${e.durum === "bekliyor" && e.sonOdeme < V.bugun() ? "gecikti" : ""}">${EKSTRE[e.durum]}</small></span></button>${e.durum === "bekliyor" ? `<button class="kucuk" data-a="kart-ode" data-id="${esc(k.id)}" aria-label="${esc(k.ad)} ekstresini öde">Öde</button>` : ""}</div>`).join("")}
+      <p class="soluk alt-not">Kart harcamaları yapıldıkça gidere yazılır; ekstre yukarıdaki toplama ayrıca eklenmez.</p></div>`;
+  }
+  const EKSTRE = { acik: "Henüz kesilmedi", bekliyor: "Ödenecek", odendi: "Ödendi", eski: "Geçmiş ekstre" };
 
   function yaklasanSatir(x) {
     const f = V.fark(V.bugun(), x.tarih);
@@ -112,7 +133,7 @@
   }
 
   function ekranHareket() {
-    const turler = [["hepsi", "Hepsi"], ["bekliyor", "Ödenmemiş"], ["odendi", "Ödenmiş"], ["gelir", "Gelir"]];
+    const turler = [["hepsi", "Hepsi"], ["bekliyor", "Ödenmemiş"], ["odendi", "Ödenmiş"], ["kartla", "Kartla"], ["gelir", "Gelir"]];
     const l = ayKayitlari().filter((r) => r.tur !== "gelir" && V.giderMi(D, r)), top = (x) => x.reduce((t, r) => t + r.tutar, 0);
     const odenen = l.filter((r) => r.durum === "odendi"), kalan = l.filter((r) => r.durum !== "odendi"), to = top(odenen), tk = top(kalan);
     return `<div class="ust"><h1>Aylık</h1>${aySecici()}</div>${kisiSecici()}
@@ -128,14 +149,15 @@
   const ayKayitlari = () => { const d = S(); return [...d.kayitlar.filter((r) => r.tarih.slice(0, 7) === G.ay), ...V.planli(d, G.ay)]; };
   function hareketListe() {
     const q = G.ara.trim().toLocaleLowerCase("tr"), sirala = (l) => l.sort((a, b) => (a.tarih < b.tarih ? -1 : a.tarih > b.tarih ? 1 : 0));
-    const uyar = (r) => (!G.kat || (r.tur === "kart" ? "kart" : r.kat) === G.kat)
+    const uyar = (r) => (G.tur !== "kartla" || (r.tur === "gider" && V.kartMi(r.yontem))) && (!G.kat || (r.tur === "kart" ? "kart" : r.kat) === G.kat)
       && (!q || [r.aciklama, r.tip, r.not, kat(r.kat).ad, yontemAdi(r.yontem)].join(" ").toLocaleLowerCase("tr").includes(q));
-    const l = sirala(ayKayitlari().filter(uyar)), acik = (k) => G.tur === "hepsi" || G.tur === k;
+    const l = sirala(ayKayitlari().filter(uyar)), acik = (k) => G.tur === "hepsi" || G.tur === k || (G.tur === "kartla" && k !== "gelir");
     const toplam = (x) => tl(x.reduce((t, r) => t + (r.tur === "gelir" || V.giderMi(D, r) ? r.tutar : 0), 0));
     const bolum = (ad, x) => (x.length ? `<h2 class="gun"><span>${ad}</span><span class="para">${toplam(x)}</span></h2><div class="blok">${x.map(hareketSatir).join("")}</div>` : "");
     const eski = G.ay === V.bugun().slice(0, 7) && acik("bekliyor") ? sirala(S().kayitlar.filter((r) => r.tur !== "gelir" && r.durum === "bekliyor" && r.tarih.slice(0, 7) < G.ay && uyar(r))) : [];
     const ic = (acik("bekliyor") ? bolum("Ödenecekler", l.filter((r) => r.tur !== "gelir" && r.durum !== "odendi")) : "")
       + (eski.length ? `<button class="gun" data-a="eski" aria-expanded="${G.eskiAcik}"><span>${G.eskiAcik ? "▾" : "▸"} Önceki aylardan ödenmemiş (${eski.length})</span><span class="para">${toplam(eski)}</span></button>${G.eskiAcik ? `<div class="blok">${eski.map(hareketSatir).join("")}</div>` : ""}` : "")
+      + ekstreBlok()
       + (acik("odendi") ? bolum("Ödenenler", l.filter((r) => r.tur !== "gelir" && r.durum === "odendi")) : "")
       + (acik("gelir") ? bolum("Gelirler", l.filter((r) => r.tur === "gelir")) : "");
     return ic || '<div class="blok bos">Bu seçimde kayıt yok.</div>';
@@ -145,13 +167,15 @@
     const oto = planli && V.otoMu(D.planlar.find((p) => p.id === r.id));
     // Kartla yapılan harcama ve kart borcu ödemesi zaten ödenmiştir, işaretlenmez.
     const kutu = r.tur === "gider" && !V.kartMi(r.yontem) && !oto;
-    const alt = [k.ad, r.tip, V.kartMi(r.yontem) || r.yontem === "nakit" ? yontemAdi(r.yontem) : "", kisiEtiketi(r.kisi), r.not, r.odeme && odendi ? `${kisaTarih(r.odeme)} işaretlendi` : ""].filter((x) => x && x !== ad).map(esc).join(" · ");
+    const alt = [k.ad, r.tip, V.kartMi(r.yontem) || r.yontem === "nakit" ? yontemAdi(r.yontem) : "", cekim(r), kisiEtiketi(r.kisi), r.not, r.odeme && odendi ? `${kisaTarih(r.odeme)} işaretlendi` : ""].filter((x) => x && x !== ad).map(esc).join(" · ");
     const durum = oto ? "<small>Otomatik</small>" : planli && r.tur === "gelir" ? "<small>Bekleniyor</small>" : !odendi && r.tarih < V.bugun() ? '<small class="gecikti">Gecikti</small>'
       : r.tur === "kart" && !V.giderMi(D, r) ? "<small>Borç ödemesi</small>" : "";
     const isaretle = `<button class="kutu" role="checkbox" aria-checked="${odendi}" data-a="isaretle" data-c="${planli ? "plan" : "kayit"}" data-id="${esc(r.id)}" data-s="${r.sira ?? ""}" aria-label="${esc(ad)} ödendi"><span>${odendi ? "✓" : ""}</span></button>`;
     return `<div class="satir sar">${kutu ? isaretle : simge(k.simge)}<button class="ic" data-a="${planli ? "plan" : "kayit"}" data-id="${esc(r.id)}"><span class="orta"><span>${esc(ad)}</span><span class="soluk">${tarih(r.tarih)} · ${alt}</span></span>
       <span class="sag">${r.tutar || odendi ? para(r.tutar, r.tur === "gelir" ? "gelir" : "") : "<small>Tutar girilecek</small>"}${durum}</span></button></div>`;
   }
+
+  const cekim = (r) => { if (r.tur !== "gider" || !V.kartMi(r.yontem) || r.plan) return ""; const t = V.taksitBilgi(D, r); return t ? `Taksit ${t.no}/${t.say}` : "Tek çekim"; };
 
   const PLAN = {
     abonelik: { ad: "Abonelikler", tek: "Abonelik", simge: "🔁", kat: "abonelik", bos: "Dizi, müzik, spor salonu gibi düzenli ödemelerin." },
@@ -183,13 +207,13 @@
       return `<section class="blok"><div class="baslik"><h2>${b.ad}</h2><button class="kucuk" data-a="${V.HAZIR[tur] ? "hazir" : "plan"}" data-t="${tur}" aria-label="${b.tek} ekle">Ekle</button></div>
         ${top ? `<p class="soluk">${top}</p>` : ""}${l.length ? l.map(planSatir).join("") : `<p class="soluk">${b.bos}</p>`}</section>`;
     };
-    const kartlar = `<section class="blok"><div class="baslik"><h2>Kredi kartları</h2><button class="kucuk" data-a="kart" aria-label="Kredi kartı ekle">Ekle</button></div>
+    const kartlar = `<section class="blok"><div class="baslik"><h2>Kredi kartları</h2><button class="kucuk" data-a="hazir" data-t="kart" aria-label="Kredi kartı ekle">Ekle</button></div>
       ${S().kartlar.length ? S().kartlar.map((k) => {
         const s = V.kartDurum(D, k, V.bugun());
-        return `<div class="satir">${simge("💳")}<button class="orta" data-a="kart" data-id="${esc(k.id)}"><span>${esc(k.ad)}</span>
-          <span class="soluk">${k.detayli && k.limit ? `Kullanılabilir ${tl(k.limit - s.kullanilan)}` : `Kesim: ${gunAdi(s.sonrakiKesim)}`}</span></button>
+        return `<div class="satir sar">${simge("💳")}<button class="orta" data-a="kart-ozet" data-id="${esc(k.id)}"><span>${esc(k.ad)}</span>
+          <span class="soluk">Kesim ${kisaTarih(s.sonrakiKesim)} · Son ödeme ${kisaTarih(V.kartDonem(D, k, V.acikDonem(k, V.bugun()), V.bugun()).sonOdeme)}${k.detayli && k.limit ? ` · Kullanılabilir ${tl(k.limit - s.kullanilan)}` : ""}</span></button>
           ${k.detayli ? `<span class="sag">${para(s.borc)}<small>güncel borç</small></span>` : ""}<button class="kucuk" data-a="kart-ode" data-id="${esc(k.id)}" aria-label="${esc(k.ad)} borcunu öde">Öde</button></div>`;
-      }).join("") : '<p class="soluk">Kesim ve son ödeme gününü takip etmek için kartını ekle.</p>'}</section>`;
+      }).join("") : '<p class="soluk">Kartını bir kez tanımla; harcamaların doğru ekstreye yazılsın, son ödeme gününü hatırlatalım.</p>'}</section>`;
     return `<div class="ust"><h1>Planlar</h1></div>${kisiSecici()}${bolum("abonelik")}${bolum("sabit")}${kartlar}${["kredi", "gelir", "avans"].map(bolum).join("")}`;
   }
 
@@ -238,8 +262,19 @@
     return cipler("Kategori", "kat", l.map((k) => [k.id, `${k.simge} ${k.ad}`]), t.kat)
       + (tipler.length ? cipler("Tip (isteğe bağlı)", "tip", [["", "Belirtme"], ...tipler.map((x) => [x, x])], t.tip || "") : "");
   };
-  const yontemSec = (y) => cipler("Ödeme yöntemi", "yontem", [["banka", "Banka hesabı"], ["nakit", "Nakit"],
-    ...D.kartlar.filter((k) => k.detayli || "kart:" + k.id === y).map((k) => ["kart:" + k.id, "💳 " + k.ad])], y);
+  // Önce nakit/banka/kart, kart seçilirse hangi kart. "yol" yalnızca ekrandaki seçimdir, kaydedilmez.
+  const secilirKartlar = (y) => D.kartlar.filter((k) => k.detayli || "kart:" + k.id === y);
+  const yontemSec = (y) => {
+    const k = V.kartMi(y), l = secilirKartlar(y);
+    return cipler("Nasıl ödeniyor?", "yol", [["nakit", "Nakit"], ["banka", "Banka"], ["kart", "Kredi kartı"]], k ? "kart" : y, "bolum")
+      + (!k ? "" : (l.length ? cipler("Hangi kart?", "yontem", l.map((x) => ["kart:" + x.id, "💳 " + x.ad]), y) : "")
+        + `<div class="alan"><button type="button" class="kucuk" data-a="kart-tanimla">${l.length ? "Başka kart tanımla" : "Kredi kartını tanımla"}</button></div>`);
+  };
+  const yontemOku = (y) => { iste(!V.kartMi(y) || kart(y.slice(5)), "Hangi kartla ödendiğini seç ya da kartını tanımla."); return y; };
+  const taksitNotu = (t) => {
+    const n = Number(t.taksit), k = V.kurus(t.tutar);
+    return k && Number.isInteger(n) && n > 1 && n <= 60 && V.tarihMi(t.tarih) ? `Ayda ${tl(Math.floor(k / n))}, son taksit ${tarih(V.ayEkle(t.tarih, n - 1))}.` : "Toplam tutarı yaz; aylara uygulama böler.";
+  };
   const kisiSec = (k) => (D.kisiler.length ? cipler("Kimin?", "kisi", D.kisiler.map((x) => [x.id, x.ad]), k) : "");
   const kisiVar = () => D.ayar.kisi || D.ayar.sonKisi || (D.kisiler[0] || {}).id || "";
   const formAlt = (sil, ek = "", sonra = "") => `<p class="hata" role="alert" hidden></p>${ek || sil ? `<div class="dugmeler">${ek}${sil ? `<button type="button" class="dugme sil" data-a="${sil}">Sil</button>` : ""}</div>` : ""}<div class="sabit ${sonra ? "cift" : ""}"><button class="dugme">Kaydet</button>${sonra ? `<button class="dugme ikinci" data-sonra="1">${sonra}</button>` : ""}</div>`;
@@ -277,13 +312,15 @@
           + cipler("Tür", "tur", [["gider", "Gider"], ["gelir", "Gelir"]], t.tur, "bolum")
           + (sk.length ? `<div class="alan"><span>Sık girdiklerin</span><div class="cipler">${sk.map((r) => `<button type="button" class="cip" data-a="sik" data-id="${esc(r.id)}">${esc(kat(r.kat).simge)} ${esc(r.aciklama || r.tip || kat(r.kat).ad)}</button>`).join("")}</div></div>` : "")
           + tutarAlani("Tutar (₺)", "tutar", t.tutar, true).replace("<input", "<input data-odak")
+          + (g ? yontemSec(t.yontem) : "")
+          + (g && !t.id && V.kartMi(t.yontem) ? cipler("Tek çekim mi, taksitli mi?", "cekim", [["tek", "Tek çekim"], ["taksitli", "Taksitli"]], t.cekim || "tek", "bolum")
+            + (t.cekim === "taksitli" ? `<div class="alan"><span>Taksit sayısı</span><div class="cipler">${[2, 3, 6, 9, 12].map((n) => `<button type="button" class="cip" data-a="taksit-sec" data-n="${n}" aria-pressed="${String(t.taksit) === String(n)}">${n}</button>`).join("")}<input class="dar" name="taksit" value="${esc(t.taksit || "")}" inputmode="numeric" autocomplete="off" aria-label="Taksit sayısı"></div></div><p class="soluk" id="taksit-notu" style="margin-top:8px">${taksitNotu(t)}</p>` : "") : "")
+          + (t.id && cekim(t) ? `<p class="soluk" style="margin-top:12px">${cekim(t)}</p>` : "")
           + kisiSec(t.kisi)
           + katSec(t.tur, t)
           + metin("Açıklama (isteğe bağlı)", "aciklama", t.aciklama, 'maxlength="80"')
           + `<div class="alan"><div class="cipler">${[[b, "Bugün"], [dun, "Dün"]].map(([d, a]) => `<button type="button" class="cip" data-a="gun" data-g="${d}" aria-pressed="${t.tarih === d}">${a}</button>`).join("")}</div></div>`
           + metin("Tarih", "tarih", t.tarih, 'type="date"')
-          + (g ? yontemSec(t.yontem) : "")
-          + (g && !t.id && V.kartMi(t.yontem) ? metin("Taksit sayısı", "taksit", t.taksit || 1, 'inputmode="numeric"') : "")
           + (g && !V.kartMi(t.yontem) ? anahtar("bekliyor", "Henüz ödenmedi", "Yaklaşan ödemelerde görünür.", t.bekliyor) : "")
           + metin("Not (isteğe bağlı)", "not", t.not, 'maxlength="200"')
           + formAlt(t.id && "kayit-sil", t.grup ? '<button type="button" class="dugme ikinci" data-a="grup-sil">Bu alışverişin tüm taksitlerini sil</button>' : "", t.id ? "" : "Kaydet, yenisini gir");
@@ -292,8 +329,8 @@
         iste(D.kategoriler.some((k) => k.id === t.kat && k.tur === t.tur), "Bir kategori seç.");
         const g = t.tur === "gider", kartla = g && V.kartMi(t.yontem);
         const r = { tur: t.tur, tutar: tutarOku(t.tutar), kat: t.kat, tip: t.tip || "", aciklama: t.aciklama.trim(), tarih: tarihOku(t.tarih),
-          yontem: g ? t.yontem : "banka", durum: g && !kartla && t.bekliyor ? "bekliyor" : "odendi", not: t.not.trim(), kisi: t.kisi || "" };
-        const n = kartla && !t.id ? sayiOku(t.taksit || 1, 1, 60, "Taksit sayısı") : 1;
+          yontem: g ? yontemOku(t.yontem) : "banka", durum: g && !kartla && t.bekliyor ? "bekliyor" : "odendi", not: t.not.trim(), kisi: t.kisi || "" };
+        const n = kartla && !t.id && t.cekim === "taksitli" ? sayiOku(t.taksit, 2, 60, "Taksit sayısı") : 1;
         iste(r.tutar >= n, "Tutar bu kadar taksite bölünemez.");
         degistir(t.id ? "Kayıt güncellendi" : n > 1 ? `${n} taksit eklendi` : "Kayıt eklendi", () => {
           if (t.id) { const x = Object.assign(D.kayitlar.find((y) => y.id === t.id), r); if (r.durum !== "odendi") delete x.odeme; }
@@ -330,7 +367,7 @@
         iste(t.ad.trim(), "Bir ad yaz.");
         const dg = !!t.degisken && !kr && !av && t.tur !== "gelir" && !V.kartMi(t.yontem);
         const p = { ad: t.ad.trim(), degisken: dg, kisi: t.kisi || "", tutar: (dg ? tutarBos(t.tutar, "Tutar") : tutarOku(t.tutar)) + (av && !t.id ? tutarBos(t.komisyon, "Faiz ve komisyon") : 0), periyot: t.periyot, baslangic: tarihOku(t.baslangic),
-          kat: t.kat, tip: t.tip || "", yontem: t.yontem, otomatik: !!t.otomatik && !dg, bitis: kr || av ? "" : t.bitis || "" };
+          kat: t.kat, tip: t.tip || "", yontem: yontemOku(t.yontem), otomatik: !!t.otomatik && !dg, bitis: kr || av ? "" : t.bitis || "" };
         if (t.program) p.program = t.program.map((x, i) => (t.islenen.includes(i) ? x : { tarih: tarihOku(t["pt" + i], `${i + 1}. taksit tarihi`), tutar: tutarOku(t["pk" + i], `${i + 1}. taksit tutarı`) }));
         else if (kr) p.taksit = sayiOku(t.taksit, 1, 600, "Taksit sayısı");
         iste(!p.bitis || (V.tarihMi(p.bitis) && p.bitis >= p.baslangic), "Bitiş tarihi başlangıçtan önce olamaz.");
@@ -347,10 +384,12 @@
 
     kart: {
       baslik: (t) => (t.id ? "Kartı düzenle" : "Yeni kredi kartı"),
-      ciz: (t) => metin("Kart adı", "ad", t.ad, 'maxlength="40" data-odak') + kisiSec(t.kisi) + metin("Banka (isteğe bağlı)", "banka", t.banka, 'maxlength="40"')
-        + `<div class="yanyana">${metin("Hesap kesim günü", "kesim", t.kesim, 'inputmode="numeric" placeholder="1-31"')}${metin("Son ödeme günü", "odeme", t.odeme, 'inputmode="numeric" placeholder="1-31"')}</div>`
+      ciz: (t) => metin("Kart adı", "ad", t.ad, `maxlength="40" ${t.hazir ? "" : "data-odak"}`) + kisiSec(t.kisi) + metin("Banka (isteğe bağlı)", "banka", t.banka, 'maxlength="40"')
+        + `<div class="yanyana">${metin("Hesap kesim günü", "kesim", t.kesim, `inputmode="numeric" placeholder="1-31" ${t.hazir ? "data-odak" : ""}`)}${metin("Son ödeme günü", "odeme", t.odeme, 'inputmode="numeric" placeholder="1-31"')}</div>`
         + `<div class="yanyana">${tutarAlani("Limit (₺)", "limit", t.limit)}${tutarAlani("Şu anki borç (₺)", "devir", t.devir)}</div>`.replace("Şu anki borç", t.id ? "Açılış borcu" : "Şu anki borç")
-        + anahtar("detayli", "Harcamaları tek tek gireceğim", "Kapalıysa yalnızca ödediğin ekstre tutarı gider sayılır.", t.detayli) + formAlt(t.id && "kart-sil"),
+        + anahtar("detayli", "Harcamaları tek tek gireceğim", "Kapalıysa yalnızca ödediğin ekstre tutarı gider sayılır.", t.detayli)
+        + '<p class="soluk" style="margin-top:12px">Günleri ekstrende bulursun: her ayın kaçında kesiliyor, son ödeme ayın kaçı. Kart numarası gerekmez, yazma.</p>'
+        + formAlt(t.id && "kart-sil", "", t.id || t.donus ? "" : "Kaydet, sıradakini ekle"),
       kaydet: (t) => {
         iste(t.ad.trim(), "Kart adını yaz.");
         const k = { ad: t.ad.trim(), kisi: t.kisi || "", banka: t.banka.trim(), kesim: sayiOku(t.kesim, 1, 31, "Hesap kesim günü"), odeme: sayiOku(t.odeme, 1, 31, "Son ödeme günü"),
@@ -402,14 +441,31 @@
       },
     },
 
-    hazir: {
-      baslik: (t) => (t.tur === "abonelik" ? "Abonelik ekle" : "Sabit gider ekle"),
+    kartozet: {
+      baslik: (t) => esc(kart(t.id).ad),
       ciz: (t) => {
-        const var_ = new Set(S().planlar.map((p) => p.ad.toLocaleLowerCase("tr"))), l = V.HAZIR[t.tur], ekli = (a) => var_.has(a.toLocaleLowerCase("tr"));
-        const gruplar = [...new Set(l.map((x) => (t.tur === "abonelik" ? x[2] : kat(x[1]).ad)))];
-        return `<p class="soluk">Birine dokun, yalnızca tutarı ve ödeme gününü gir. İşaretli olanlar zaten ekli.</p>${gruplar.map((g) => `<div class="alan"><span>${esc(g)}</span><div class="cipler">${l.map((x, i) =>
-          ((t.tur === "abonelik" ? x[2] : kat(x[1]).ad) === g ? `<button type="button" class="cip" data-a="hazir-sec" data-n="${i}" aria-pressed="${ekli(x[0])}">${ekli(x[0]) ? "✓ " : ""}${esc(x[0])}</button>` : "")).join("")}</div></div>`).join("")}
-          <div class="sabit"><button type="button" class="dugme ikinci" data-a="plan" data-t="${t.tur}">Listede yok, kendim yazacağım</button></div>`;
+        const k = kart(t.id), gun = V.bugun(), e = V.kartDonem(D, k, t.ay, gun), s = V.kartDurum(D, k, gun);
+        const ileri = D.kayitlar.filter((r) => r.yontem === "kart:" + k.id && r.grup && r.tarih > e.kesim).reduce((x, r) => x + r.tutar, 0);
+        return `<div class="ay orta-hiza"><button type="button" class="yuvar" data-a="donem" data-n="-1" aria-label="Önceki ekstre">‹</button><strong class="ay-ad">${ayAdi(t.ay)} ekstresi</strong><button type="button" class="yuvar" data-a="donem" data-n="1" aria-label="Sonraki ekstre">›</button></div>
+          ${k.detayli ? `<p class="net para">${tl(e.toplam)}</p>` : ""}<p class="soluk">${kisaTarih(e.bas)} – ${kisaTarih(e.kesim)} harcamaları · ${EKSTRE[e.durum]}</p>
+          <div class="ikili"><div><span class="soluk">Tek çekim</span><b>${para(e.tek)}</b></div><div><span class="soluk">Taksitler</span><b>${para(e.taksitli)}</b></div>
+          <div><span class="soluk">Hesap kesim</span><b>${tarih(e.kesim)}</b></div><div><span class="soluk">Son ödeme</span><b>${tarih(e.sonOdeme)}</b></div>
+          ${ileri ? `<div><span class="soluk">Sonraki aylara kalan taksit</span><b>${para(ileri)}</b></div>` : ""}${k.detayli ? `<div><span class="soluk">Güncel borç</span><b>${para(s.borc)}</b></div>` : ""}</div>
+          ${e.kalan && e.kalan !== e.toplam ? `<p class="soluk" style="margin-top:12px">Önceki dönemden kalan ve ödemelerle birlikte ödenecek tutar: <span class="para">${tl(e.kalan)}</span></p>` : ""}
+          <div class="dugmeler">${e.durum === "bekliyor" ? `<button type="button" class="dugme" data-a="kart-ode" data-id="${esc(k.id)}">Ekstreyi öde</button>` : ""}<button type="button" class="dugme ikinci" data-a="kart" data-id="${esc(k.id)}">Kart bilgilerini düzenle</button></div>
+          <h2 class="gun"><span>Bu ekstrenin harcamaları</span></h2>${e.kayitlar.length ? e.kayitlar.map(hareketSatir).join("").replace(/<button class="ic"/g, '<button type="button" class="ic"') : `<p class="soluk">${k.detayli ? "Bu dönemde harcama yok." : "Bu kartta harcamalar tek tek girilmiyor. Görmek için kart bilgilerinden aç."}</p>`}<div class="alt-pay"></div>`;
+      },
+      kaydet: () => {},
+    },
+
+    hazir: {
+      baslik: (t) => ({ abonelik: "Abonelik ekle", sabit: "Sabit gider ekle", kart: "Kredi kartı tanımla" })[t.tur],
+      ciz: (t) => {
+        const var_ = new Set((t.tur === "kart" ? S().kartlar : S().planlar).map((p) => p.ad.toLocaleLowerCase("tr"))), l = V.HAZIR[t.tur], ekli = (a) => var_.has(a.toLocaleLowerCase("tr"));
+        const grup = (x) => (t.tur === "kart" ? "Kartın hangisi?" : t.tur === "abonelik" ? x[2] : kat(x[1]).ad), gruplar = [...new Set(l.map(grup))];
+        return `<p class="soluk">Birine dokun, yalnızca ${t.tur === "kart" ? "kesim ve son ödeme gününü" : "tutarı ve ödeme gününü"} gir. İşaretli olanlar zaten ekli.</p>${gruplar.map((g) => `<div class="alan"><span>${esc(g)}</span><div class="cipler">${l.map((x, i) =>
+          (grup(x) === g ? `<button type="button" class="cip" data-a="hazir-sec" data-n="${i}" aria-pressed="${ekli(x[0])}">${ekli(x[0]) ? "✓ " : ""}${esc(x[0])}</button>` : "")).join("")}</div></div>`).join("")}
+          <div class="sabit"><button type="button" class="dugme ikinci" data-a="${t.tur === "kart" ? "kart" : "plan"}" data-t="${t.tur}">Listede yok, kendim yazacağım</button></div>`;
       },
       kaydet: () => {},
     },
@@ -471,6 +527,7 @@
   const say = (d) => `${d.kayitlar.length} kayıt, ${d.planlar.length} plan ve ${d.kartlar.length} kart`;
 
   // ---- Eylemler ----
+  const sonYontem = () => { const y = D.ayar.sonYontem || "banka"; return V.kartMi(y) && !kart(y.slice(5)) ? "banka" : y; };
   const E = {
     ekran: (b) => { G.ekran = b.dataset.e; G.kat = ""; G.ara = ""; ciz(); scrollTo(0, 0); },
     ay: (b) => { G.ay = V.ayEkle(G.ay + "-01", +b.dataset.n).slice(0, 7); ciz(); $(`[data-a=ay][data-n="${b.dataset.n}"]`).focus(); },
@@ -492,13 +549,18 @@
       sayfa.close(); degistir("Kişi silindi", () => { D.kisiler = D.kisiler.filter((k) => k.id !== id); if (D.ayar.kisi === id) D.ayar.kisi = ""; if (D.ayar.sonKisi === id) D.ayar.sonKisi = ""; });
     },
     hepsi: () => { G.hepsiAcik = !G.hepsiAcik; ciz(); },
-    kapat: () => sayfa.close(),
+    kapat: () => (taslak && taslak.donus ? formAc(taslak.donus) : sayfa.close()),
+    "kart-ozet": (b) => formAc({ form: "kartozet", id: b.dataset.id, ay: b.dataset.ay || V.acikDonem(kart(b.dataset.id), V.bugun()) }),
+    donem: (b) => { taslak.ay = V.ayEkle(taslak.ay + "-01", +b.dataset.n).slice(0, 7); formCiz(); $(`[data-a=donem][data-n="${b.dataset.n}"]`, sayfa).focus(); },
+    // Harcama yarım kalmasın: kart tanımlanınca forma geri dönülür.
+    "kart-tanimla": () => { formOku(); const donus = { ...taslak, yeni: false }; E.kart({ dataset: {} }); taslak.donus = donus; formCiz(); $("[data-odak]", sayfa).focus(); },
+    "taksit-sec": (b) => { formOku(); taslak.taksit = b.dataset.n; formCiz(); },
     gun: (b) => { formOku(); taslak.tarih = b.dataset.g; formCiz(); },
     ornek: () => { D = V.ornek(V.bugun()); kaydet(); bildir("Örnek veriler yüklendi. Ayarlar'dan silebilirsin."); },
     "geri-al": () => { if (!geri) return; D = JSON.parse(geri); geri = null; $("#bildirim").innerHTML = ""; kaydet(); },
     kayit: (b) => {
       const r = b.dataset.id && D.kayitlar.find((x) => x.id === b.dataset.id);
-      if (!r) return formAc({ form: "kayit", yeni: true, tur: "gider", tutar: "", kat: "", tip: "", aciklama: "", tarih: V.bugun(), yontem: D.ayar.sonYontem || "banka", not: "", kisi: kisiVar() });
+      if (!r) return formAc({ form: "kayit", yeni: true, tur: "gider", tutar: "", kat: "", tip: "", aciklama: "", tarih: V.bugun(), yontem: sonYontem(), cekim: "tek", taksit: "3", not: "", kisi: kisiVar() });
       if (r.tur === "kart") { const k = kart(r.kart); return formAc({ ...r, form: "kartode", tutar: girdi(r.tutar), kartAd: k ? k.ad : r.aciklama.replace(/ ödemesi$/, ""), detayli: k ? k.detayli : r.detayli }); }
       formAc({ not: "", ...r, form: "kayit", tutar: girdi(r.tutar), bekliyor: r.durum === "bekliyor" });
     },
@@ -514,6 +576,7 @@
     hazir: (b) => formAc({ form: "hazir", tur: b.dataset.t }),
     "hazir-sec": (b) => {
       const tur = taslak.tur, [ad, k, tip, degisken] = V.HAZIR[tur][+b.dataset.n];
+      if (tur === "kart") { E.kart({ dataset: {} }); return formAc({ ...taslak, ad, hazir: true }); }
       E.plan({ dataset: { t: tur } });
       formAc({ ...taslak, ad, kat: k, tip, degisken: !!degisken, hazir: true });
     },
@@ -578,21 +641,25 @@
     formOku();
     try { FORMLAR[taslak.form].kaydet(taslak); if (taslak.form === "kayit" && taslak.tur === "gider") { D.ayar.sonYontem = taslak.yontem; D.ayar.sonKisi = taslak.kisi; kaydet(); } sayfa.close(); }
     catch (h) { if (!(h instanceof Hata)) throw h; return formHata(h.message); }
-    if (!e.submitter || !e.submitter.dataset.sonra) return;
-    const o = taslak;   // art arda giriş
+    const o = taslak;
+    if (o.form === "kart" && o.donus) return formAc({ ...o.donus, yontem: "kart:" + D.kartlar[D.kartlar.length - 1].id });
+    if (!e.submitter || !e.submitter.dataset.sonra) return;   // art arda giriş
+    if (o.form === "kart") return E.hazir({ dataset: { t: "kart" } });
     if (o.form === "plan") return E.hazir({ dataset: { t: o.tur } });
     E.kayit({ dataset: {} });
     formAc({ ...taslak, tur: o.tur, tarih: o.tarih, bilgi: `Kaydedildi: ${o.aciklama.trim() || o.tip || kat(o.kat).ad}, ${tl(V.kurus(o.tutar))}` });
   });
   sayfa.addEventListener("change", (e) => {
-    if (!["tur", "kat", "yontem", "baslangic", "tarih", "degisken"].includes(e.target.name)) return;
+    if (!["tur", "kat", "yontem", "baslangic", "tarih", "degisken", "yol", "cekim"].includes(e.target.name)) return;
     const once = taslak.tur;
     formOku();
+    if (e.target.name === "yol") { const l = secilirKartlar(""), y = D.ayar.sonYontem; taslak.yontem = taslak.yol !== "kart" ? taslak.yol : l.some((k) => "kart:" + k.id === y) ? y : l.length === 1 ? "kart:" + l[0].id : "kart:"; }
     if (e.target.name === "tur" && once !== taslak.tur) taslak.kat = "";
     if (["tur", "kat"].includes(e.target.name)) taslak.tip = "";
     formCiz();
     if (e.target.name === "kat") { const t = $("[name=tip]", sayfa); if (t) t.closest("fieldset").scrollIntoView({ block: "center" }); }
   });
+  sayfa.addEventListener("input", (e) => { const n = $("#taksit-notu", sayfa); if (n && ["tutar", "taksit"].includes(e.target.name)) { formOku(); n.textContent = taksitNotu(taslak); } });
   document.addEventListener("input", (e) => { if (e.target.matches(".ara")) { G.ara = e.target.value; $("#liste").innerHTML = hareketListe(); } });
   document.addEventListener("change", async (e) => {
     if (e.target.name === "tema") { D.ayar.tema = e.target.value; kaydet(); }

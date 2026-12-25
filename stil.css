@@ -78,6 +78,11 @@ button.gun { width: calc(100% - 8px); min-height: 44px; align-items: center; col
 .cubuk { display: block; height: 6px; border-radius: 3px; background: var(--zemin); overflow: hidden; margin-top: 6px; }
 .cubuk i { display: block; height: 100%; background: var(--ana); border-radius: 3px; }
 .cubuk.asti i { background: var(--gider); }
+.alt-not { padding: 10px 0; }
+.alt-pay { height: calc(20px + env(safe-area-inset-bottom)); }
+.orta-hiza { justify-content: space-between; }
+.orta-hiza .ay-ad { text-decoration: none; display: grid; place-items: center; }
+.cipler .dar { width: 84px !important; min-height: 42px !important; text-align: center; }
 .uyari { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--uyari-acik); color: var(--uyari); }
 .bos { text-align: center; padding: 26px 12px; color: var(--soluk); }
 .bos .dugme { margin-top: 14px; }
