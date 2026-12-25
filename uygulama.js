@@ -107,7 +107,7 @@
     const l = V.yontemler(d, G.ay);
     if (!l.length) return "";
     return `<section class="blok"><h2>Nasıl ödendi?</h2>${l.map((x) => {
-      const k = V.kartMi(x.yontem) && kart(x.yontem.slice(5)), alt = [x.tek && x.taksitli ? `Tek çekim ${tl(x.tek)}` : "", x.taksitli ? `Taksit ${tl(x.taksitli)}` : ""].filter(Boolean).join(" · ");
+      const k = V.kartMi(x.yontem) && kart(x.yontem.slice(5)), alt = [x.tek && x.taksitli ? `Tek çekim ${tl(x.tek)}` : "", x.taksitli ? `Taksit ${tl(x.taksitli)}` : "", x.belirsiz ? `Ayrıntısı girilmemiş ${tl(x.belirsiz)}` : ""].filter(Boolean).join(" · ");
       const ic = `${simge(V.kartMi(x.yontem) ? "💳" : x.yontem === "nakit" ? "💵" : "🏦")}<span class="orta"><span>${esc(yontemAdi(x.yontem))}</span>${V.kartMi(x.yontem) ? `<span class="soluk">${alt || "Tek çekim"}</span>` : ""}</span><span class="sag">${para(x.toplam)}</span>`;
       return k ? `<button class="satir sar" data-a="kart-ozet" data-id="${esc(k.id)}">${ic}</button>` : `<div class="satir">${ic}</div>`;
     }).join("")}</section>`;
@@ -175,7 +175,7 @@
       <span class="sag">${r.tutar || odendi ? para(r.tutar, r.tur === "gelir" ? "gelir" : "") : "<small>Tutar girilecek</small>"}${durum}</span></button></div>`;
   }
 
-  const cekim = (r) => { if (r.tur !== "gider" || !V.kartMi(r.yontem) || r.plan) return ""; const t = V.taksitBilgi(D, r); return t ? `Taksit ${t.no}/${t.say}` : "Tek çekim"; };
+  const cekim = (r) => { if (r.tur !== "gider" || !V.kartMi(r.yontem) || r.plan || r.ekstre) return ""; const t = V.taksitBilgi(D, r); return t ? `Taksit ${t.no}/${t.say}` : "Tek çekim"; };
 
   const PLAN = {
     abonelik: { ad: "Abonelikler", tek: "Abonelik", simge: "🔁", kat: "abonelik", bos: "Dizi, müzik, spor salonu gibi düzenli ödemelerin." },
@@ -271,6 +271,11 @@
         + `<div class="alan"><button type="button" class="kucuk" data-a="kart-tanimla">${l.length ? "Başka kart tanımla" : "Kredi kartını tanımla"}</button></div>`);
   };
   const yontemOku = (y) => { iste(!V.kartMi(y) || kart(y.slice(5)), "Hangi kartla ödendiğini seç ya da kartını tanımla."); return y; };
+  const suregelenNotu = (t) => {
+    const no = Number(t.no), n = Number(t.say), k = V.kurus(t.tutar);
+    if (!k || !t.no || !t.say || !Number.isInteger(no) || !Number.isInteger(n) || no < 1 || no > n || n > 60) return "Kalan taksitler sonraki ekstrelere kendiliğinden yazılır.";
+    return n === no ? "Bu son taksit." : `Bundan sonra ${n - no} taksit, ${tl(k * (n - no))} kalıyor. Son: ${ayAdi(V.ayEkle(t.ay + "-01", n - no).slice(0, 7))} ekstresi.`;
+  };
   const taksitNotu = (t) => {
     const n = Number(t.taksit), k = V.kurus(t.tutar);
     return k && Number.isInteger(n) && n > 1 && n <= 60 && V.tarihMi(t.tarih) ? `Ayda ${tl(Math.floor(k / n))}, son taksit ${tarih(V.ayEkle(t.tarih, n - 1))}.` : "Toplam tutarı yaz; aylara uygulama böler.";
@@ -452,10 +457,54 @@
           <div><span class="soluk">Hesap kesim</span><b>${tarih(e.kesim)}</b></div><div><span class="soluk">Son ödeme</span><b>${tarih(e.sonOdeme)}</b></div>
           ${ileri ? `<div><span class="soluk">Sonraki aylara kalan taksit</span><b>${para(ileri)}</b></div>` : ""}${k.detayli ? `<div><span class="soluk">Güncel borç</span><b>${para(s.borc)}</b></div>` : ""}</div>
           ${e.kalan && e.kalan !== e.toplam ? `<p class="soluk" style="margin-top:12px">Önceki dönemden kalan ve ödemelerle birlikte ödenecek tutar: <span class="para">${tl(e.kalan)}</span></p>` : ""}
+          ${e.ekstre ? `<div class="ekstre"><span class="soluk">Ekstre tutarı ${tl(e.ekstre)}</span><span class="cubuk"><i style="width:${Math.min(100, ((e.toplam - e.belirsiz) / e.ekstre) * 100)}%"></i></span><span class="soluk ${e.toplam > e.ekstre ? "gecikti" : ""}">${e.belirsiz ? `${tl(e.belirsiz)} ayrıntısı girilmedi` : e.toplam > e.ekstre ? `Girdiklerin ekstreyi ${tl(e.toplam - e.ekstre)} aşıyor` : "Ayrıntıların tamamı girildi"}</span></div>` : ""}
+          ${k.detayli ? `<div class="dugmeler"><button type="button" class="dugme ${e.ekstre || e.durum === "acik" ? "ikinci" : ""}" data-a="ekstre">${e.ekstre ? "Ekstre tutarını değiştir" : "Bu ekstrenin tutarını gir"}</button>
+            <div class="yanyana"><button type="button" class="dugme ikinci" data-a="ekstre-taksit">Taksit ekle</button><button type="button" class="dugme ikinci" data-a="ekstre-harcama">Harcama ekle</button></div></div>` : ""}
           <div class="dugmeler">${e.durum === "bekliyor" ? `<button type="button" class="dugme" data-a="kart-ode" data-id="${esc(k.id)}">Ekstreyi öde</button>` : ""}<button type="button" class="dugme ikinci" data-a="kart" data-id="${esc(k.id)}">Kart bilgilerini düzenle</button></div>
           <h2 class="gun"><span>Bu ekstrenin harcamaları</span></h2>${e.kayitlar.length ? e.kayitlar.map(hareketSatir).join("").replace(/<button class="ic"/g, '<button type="button" class="ic"') : `<p class="soluk">${k.detayli ? "Bu dönemde harcama yok." : "Bu kartta harcamalar tek tek girilmiyor. Görmek için kart bilgilerinden aç."}</p>`}<div class="alt-pay"></div>`;
       },
       kaydet: () => {},
+    },
+
+    ekstre: {
+      baslik: (t) => `${esc(kart(t.id).ad)} ekstresi`,
+      ciz: (t) => {
+        const k = kart(t.id), e = V.kartDonem(D, k, t.ay, V.bugun()), acik = V.acikDonem(k, V.bugun()), son = V.kartDurum(D, k, V.bugun()).sonOdeme.slice(0, 7);
+        return cipler("Hangi ekstre?", "ay", [...new Set([son, acik, t.ay])].sort().map((a) => [a, ayAdi(a)]), t.ay)
+          + `<p class="soluk" style="margin-top:8px">${tarih(e.bas)} – ${tarih(e.kesim)} harcamaları, son ödeme ${tarih(e.sonOdeme)}.</p>`
+          + tutarAlani("Ekstrenin toplam tutarı (₺)", "tutar", t.tutar, true).replace("<input", "<input data-odak")
+          + '<p class="soluk" style="margin-top:8px">İçindeki taksit ve harcamaları sonra tek tek girebilirsin. Girdikçe bu toplamdan düşülür, iki kez sayılmaz.</p>'
+          + (!e.ekstre && e.durum !== "acik" ? anahtar("odendi", "Bu ekstreyi ödedim", "Son ödeme gününe ödeme olarak yazılır.", t.odendi ?? e.durum === "eski") : "")
+          + (k.devir ? anahtar("devirSil", `Kart tanımındaki ${tl(k.devir)} borcu sil`, "Bu ekstre o borcu zaten içeriyorsa açık kalsın; yoksa iki kez sayılır.", t.devirSil ?? true) : "")
+          + formAlt(e.ekstre && "ekstre-sil");
+      },
+      kaydet: (t) => {
+        const tutar = tutarOku(t.tutar), e = V.kartDonem(D, kart(t.id), t.ay, V.bugun()), yeni = !e.ekstre, b = V.bugun();
+        degistir("Ekstre kaydedildi", () => {
+          const k = kart(t.id);
+          k.ekstreler = { ...k.ekstreler, [t.ay]: tutar };
+          if (t.devirSil && k.devir) k.devir = 0;
+          if (yeni && t.odendi && e.durum !== "acik") D.kayitlar.push({ id: V.kimlik(), tur: "kart", kart: k.id, detayli: true, kat: "kart", tip: "", aciklama: `${k.ad} ödemesi`, tutar, tarih: e.sonOdeme < b ? e.sonOdeme : b, yontem: "banka", durum: "odendi", not: "", kisi: k.kisi || "" });
+        });
+      },
+    },
+
+    ekstaksit: {
+      baslik: () => "Ekstredeki taksit",
+      ciz: (t) => (t.bilgi ? `<p class="gelir" role="status">✓ ${esc(t.bilgi)}</p>` : "")
+        + `<p class="soluk">${esc(kart(t.id).ad)}, ${ayAdi(t.ay)} ekstresi. Ekstrede nasıl yazıyorsa öyle gir.</p>`
+        + metin("Ne aldın?", "aciklama", t.aciklama, 'maxlength="60" data-odak placeholder="Örneğin televizyon"')
+        + tutarAlani("Bu ayki taksit tutarı (₺)", "tutar", t.tutar)
+        + `<div class="yanyana">${metin("Kaçıncı taksit?", "no", t.no, 'inputmode="numeric" placeholder="3"')}${metin("Toplam kaç taksit?", "say", t.say, 'inputmode="numeric" placeholder="6"')}</div>`
+        + `<p class="soluk" id="taksit-notu" style="margin-top:8px">${suregelenNotu(t)}</p>`
+        + katSec("gider", t) + formAlt("", "", "Kaydet, sıradakini gir"),
+      kaydet: (t) => {
+        iste(t.aciklama.trim(), "Ne aldığını yaz.");
+        const tutar = tutarOku(t.tutar, "Taksit tutarı"), say_ = sayiOku(t.say, 2, 60, "Toplam taksit"), no = sayiOku(t.no, 1, say_, "Kaçıncı taksit");
+        iste(D.kategoriler.some((k) => k.id === t.kat && k.tur === "gider"), "Bir kategori seç.");
+        const k = kart(t.id);
+        degistir(`${say_ - no + 1} taksit eklendi`, () => D.kayitlar.push(...V.suregelenTaksit(k, t.ay, { tutar, kat: t.kat, tip: t.tip || "", aciklama: t.aciklama.trim(), not: "", kisi: k.kisi || "" }, no, say_)));
+      },
     },
 
     hazir: {
@@ -549,8 +598,23 @@
       sayfa.close(); degistir("Kişi silindi", () => { D.kisiler = D.kisiler.filter((k) => k.id !== id); if (D.ayar.kisi === id) D.ayar.kisi = ""; if (D.ayar.sonKisi === id) D.ayar.sonKisi = ""; });
     },
     hepsi: () => { G.hepsiAcik = !G.hepsiAcik; ciz(); },
-    kapat: () => (taslak && taslak.donus ? formAc(taslak.donus) : sayfa.close()),
+    kapat: () => (taslak.donus ? formAc(taslak.donus) : taslak.kartAy ? formAc({ form: "kartozet", id: taslak.kartId || taslak.id, ay: taslak.kartAy }) : sayfa.close()),
     "kart-ozet": (b) => formAc({ form: "kartozet", id: b.dataset.id, ay: b.dataset.ay || V.acikDonem(kart(b.dataset.id), V.bugun()) }),
+    ekstre: () => {
+      const { id, ay } = taslak, v = (kart(id).ekstreler || {})[ay];
+      formAc({ form: "ekstre", yeni: true, id, ay, tutar: v ? girdi(v) : "", kartAy: ay });
+    },
+    "ekstre-sil": () => {
+      const { id, ay } = taslak;
+      degistir("Ekstre tutarı silindi, girdiğin harcamalar kaldı", () => { const k = kart(id); k.ekstreler = { ...k.ekstreler }; delete k.ekstreler[ay]; });
+      formAc({ form: "kartozet", id, ay });
+    },
+    "ekstre-taksit": () => { const { id, ay } = taslak; formAc({ form: "ekstaksit", yeni: true, id, ay, kartAy: ay, aciklama: "", tutar: "", no: "", say: "", kat: "", tip: "" }); },
+    "ekstre-harcama": () => {
+      const { id, ay } = taslak, e = V.kartDonem(D, kart(id), ay, V.bugun()), b = V.bugun();
+      E.kayit({ dataset: {} });
+      formAc({ ...taslak, yontem: "kart:" + id, kisi: kart(id).kisi || taslak.kisi, tarih: b >= e.bas && b <= e.kesim ? b : e.kesim, kartId: id, kartAy: ay });
+    },
     donem: (b) => { taslak.ay = V.ayEkle(taslak.ay + "-01", +b.dataset.n).slice(0, 7); formCiz(); $(`[data-a=donem][data-n="${b.dataset.n}"]`, sayfa).focus(); },
     // Harcama yarım kalmasın: kart tanımlanınca forma geri dönülür.
     "kart-tanimla": () => { formOku(); const donus = { ...taslak, yeni: false }; E.kart({ dataset: {} }); taslak.donus = donus; formCiz(); $("[data-odak]", sayfa).focus(); },
@@ -561,6 +625,7 @@
     kayit: (b) => {
       const r = b.dataset.id && D.kayitlar.find((x) => x.id === b.dataset.id);
       if (!r) return formAc({ form: "kayit", yeni: true, tur: "gider", tutar: "", kat: "", tip: "", aciklama: "", tarih: V.bugun(), yontem: sonYontem(), cekim: "tek", taksit: "3", not: "", kisi: kisiVar() });
+      if (r.ekstre && kart(r.yontem.slice(5))) return E["kart-ozet"]({ dataset: { id: r.yontem.slice(5), ay: r.ekstre } });
       if (r.tur === "kart") { const k = kart(r.kart); return formAc({ ...r, form: "kartode", tutar: girdi(r.tutar), kartAd: k ? k.ad : r.aciklama.replace(/ ödemesi$/, ""), detayli: k ? k.detayli : r.detayli }); }
       formAc({ not: "", ...r, form: "kayit", tutar: girdi(r.tutar), bekliyor: r.durum === "bekliyor" });
     },
@@ -643,14 +708,18 @@
     catch (h) { if (!(h instanceof Hata)) throw h; return formHata(h.message); }
     const o = taslak;
     if (o.form === "kart" && o.donus) return formAc({ ...o.donus, yontem: "kart:" + D.kartlar[D.kartlar.length - 1].id });
-    if (!e.submitter || !e.submitter.dataset.sonra) return;   // art arda giriş
+    const ardarda = e.submitter && e.submitter.dataset.sonra;
+    if (o.form === "ekstaksit" && ardarda) { formAc({ ...o, id: o.id, ay: o.ay }); E["ekstre-taksit"](); taslak.bilgi = `Kaydedildi: ${o.aciklama.trim()}`; return formAc(taslak); }
+    if (o.kartAy && !ardarda) return formAc({ form: "kartozet", id: o.kartId || o.id, ay: o.form === "ekstre" ? o.ay : o.kartAy });
+    if (o.form === "kart" && o.yeni && !ardarda) { const k = D.kartlar[D.kartlar.length - 1]; return k.detayli ? formAc({ form: "kartozet", id: k.id, ay: V.kartDurum(D, k, V.bugun()).sonOdeme.slice(0, 7) }) : undefined; }
+    if (!ardarda) return;   // art arda giriş
     if (o.form === "kart") return E.hazir({ dataset: { t: "kart" } });
     if (o.form === "plan") return E.hazir({ dataset: { t: o.tur } });
     E.kayit({ dataset: {} });
-    formAc({ ...taslak, tur: o.tur, tarih: o.tarih, bilgi: `Kaydedildi: ${o.aciklama.trim() || o.tip || kat(o.kat).ad}, ${tl(V.kurus(o.tutar))}` });
+    formAc({ ...taslak, tur: o.tur, tarih: o.tarih, kartId: o.kartId, kartAy: o.kartAy, bilgi: `Kaydedildi: ${o.aciklama.trim() || o.tip || kat(o.kat).ad}, ${tl(V.kurus(o.tutar))}` });
   });
   sayfa.addEventListener("change", (e) => {
-    if (!["tur", "kat", "yontem", "baslangic", "tarih", "degisken", "yol", "cekim"].includes(e.target.name)) return;
+    if (!["tur", "kat", "yontem", "baslangic", "tarih", "degisken", "yol", "cekim", "ay"].includes(e.target.name)) return;
     const once = taslak.tur;
     formOku();
     if (e.target.name === "yol") { const l = secilirKartlar(""), y = D.ayar.sonYontem; taslak.yontem = taslak.yol !== "kart" ? taslak.yol : l.some((k) => "kart:" + k.id === y) ? y : l.length === 1 ? "kart:" + l[0].id : "kart:"; }
@@ -659,7 +728,7 @@
     formCiz();
     if (e.target.name === "kat") { const t = $("[name=tip]", sayfa); if (t) t.closest("fieldset").scrollIntoView({ block: "center" }); }
   });
-  sayfa.addEventListener("input", (e) => { const n = $("#taksit-notu", sayfa); if (n && ["tutar", "taksit"].includes(e.target.name)) { formOku(); n.textContent = taksitNotu(taslak); } });
+  sayfa.addEventListener("input", (e) => { const n = $("#taksit-notu", sayfa); if (n && ["tutar", "taksit", "no", "say"].includes(e.target.name)) { formOku(); n.textContent = taslak.form === "ekstaksit" ? suregelenNotu(taslak) : taksitNotu(taslak); } });
   document.addEventListener("input", (e) => { if (e.target.matches(".ara")) { G.ara = e.target.value; $("#liste").innerHTML = hareketListe(); } });
   document.addEventListener("change", async (e) => {
     if (e.target.name === "tema") { D.ayar.tema = e.target.value; kaydet(); }

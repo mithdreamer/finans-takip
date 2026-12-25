@@ -124,7 +124,7 @@
       p.islenen.push(o.i);
       n++;
     }
-    return n;
+    return n + ekstreEsitle(d);
   }
   function planOde(d, planId, sira) {
     const p = d.planlar.find((x) => x.id === planId);
@@ -186,17 +186,48 @@
     const l = (d.tum || d).kayitlar.filter((x) => x.grup === r.grup).sort((a, b) => (a.tarih < b.tarih ? -1 : 1));
     return { no: l.indexOf(r) + 1, say: l.length };
   }
-  // Son ödeme günü verilen aya düşen ekstre: dönemi, harcamaları, tek çekim ve taksit toplamları.
-  function kartDonem(d, k, ay, gun) {
-    const tum = d.tum || d, sonOdeme = ayEkle(ay + "-01", 0, k.odeme);
+  function donemGunleri(k, ay) {
+    const sonOdeme = ayEkle(ay + "-01", 0, k.odeme);
     let kesim = ayEkle(ay + "-01", 0, k.kesim);
     if (kesim >= sonOdeme) kesim = ayEkle(ay + "-01", -1, k.kesim);
-    const bas = ayEkle(kesim, -1, k.kesim), yon = "kart:" + k.id, icinde = (t) => t > bas && t <= kesim;
+    return { sonOdeme, kesim, bas: ayEkle(kesim, -1, k.kesim) };   // bas dahil değildir
+  }
+  // Toplamı girilen ekstrenin (kart.ekstreler[ay]) henüz ayrıntısı girilmemiş kısmını tek kayıtta tutar.
+  // Harcama ve taksit girildikçe bu kayıt küçülür; toplam aynı kaldığı için hiçbir şey iki kez sayılmaz.
+  function ekstreEsitle(d) {
+    let n = 0;
+    for (const k of d.kartlar) {
+      const eks = k.ekstreler || {}, yon = "kart:" + k.id;
+      const once = d.kayitlar.length;
+      d.kayitlar = d.kayitlar.filter((r) => !(r.ekstre && r.yontem === yon && !eks[r.ekstre]));
+      n += once - d.kayitlar.length;
+      for (const ay of Object.keys(eks)) {
+        const { kesim, bas } = donemGunleri(k, ay), id = `ekstre-${k.id}-${ay}`;
+        const girilen = d.kayitlar.reduce((t, r) => t + (r.tur === "gider" && r.yontem === yon && !r.ekstre && r.tarih > bas && r.tarih <= kesim ? r.tutar : 0), 0);
+        const tutar = Math.max(0, eks[ay] - girilen), var_ = d.kayitlar.find((r) => r.id === id);
+        if (!tutar) { if (var_) { d.kayitlar = d.kayitlar.filter((r) => r !== var_); n++; } continue; }
+        const y = { id, tur: "gider", ekstre: ay, tarih: kesim, tutar, kat: "kart", tip: "", aciklama: `${k.ad} ekstresi (ayrıntısı girilmemiş)`, yontem: yon, durum: "odendi", kisi: k.kisi || "", not: "" };
+        if (!var_) { d.kayitlar.push(y); n++; }
+        else if (Object.keys(y).some((a) => var_[a] !== y[a])) { Object.assign(var_, y); n++; }
+      }
+    }
+    return n;
+  }
+  // Ekstrede "3/6" gibi görünen, önceden başlamış taksit: bu ekstreden sonuncusuna kadar kayıtlar.
+  function suregelenTaksit(k, ay, kayit, no, say) {
+    const { kesim } = donemGunleri(k, ay), grup = kimlik();
+    return Array.from({ length: say - no + 1 }, (_, i) => ({ ...kayit, id: kimlik(), grup, taksitNo: no + i, taksitSayi: say, tur: "gider", durum: "odendi",
+      yontem: "kart:" + k.id, tarih: ayEkle(kesim, i, k.kesim), aciklama: `${kayit.aciklama} ${no + i}/${say}` }));
+  }
+  // Son ödeme günü verilen aya düşen ekstre: dönemi, harcamaları, tek çekim ve taksit toplamları.
+  function kartDonem(d, k, ay, gun) {
+    const tum = d.tum || d, { sonOdeme, kesim, bas } = donemGunleri(k, ay), yon = "kart:" + k.id, icinde = (t) => t > bas && t <= kesim;
     const l = tum.kayitlar.filter((r) => r.tur === "gider" && r.yontem === yon && icinde(r.tarih));
     for (const p of tum.planlar) if (p.tur !== "gelir" && p.yontem === yon) for (const o of olaylar(p, kesim)) if (icinde(o.tarih)) l.push({ ...plandanKayit(p, o, "planli"), id: p.id });
     l.sort((a, b) => (a.tarih < b.tarih ? 1 : a.tarih > b.tarih ? -1 : 0));
-    const s = { ay, bas: gunEkle(bas, 1), kesim, sonOdeme, kayitlar: l, toplam: 0, tek: 0, taksitli: 0, kalan: 0 };
-    for (const r of l) { s.toplam += r.tutar; s[r.grup ? "taksitli" : "tek"] += r.tutar; }
+    const s = { ay, bas: gunEkle(bas, 1), kesim, sonOdeme, kayitlar: l, toplam: 0, tek: 0, taksitli: 0, belirsiz: 0, kalan: 0 };
+    for (const r of l) { s.toplam += r.tutar; s[r.ekstre ? "belirsiz" : r.grup ? "taksitli" : "tek"] += r.tutar; }
+    s.ekstre = (k.ekstreler || {})[ay] || 0;
     // Yalnızca en son kesilen ekstrenin borcu istenir; daha eskilerin kalanı ona devreder.
     const son = kartDurum(d, k, gun);
     s.durum = kesim > gun ? "acik" : kesim < son.kesim ? "eski" : (k.detayli ? son.ekstre > 0 : !son.odendi) ? "bekliyor" : "odendi";
@@ -213,9 +244,9 @@
     const m = {};
     for (const r of d.kayitlar) {
       if (r.tarih.slice(0, 7) !== ay || !giderMi(d, r)) continue;
-      const y = r.tur === "kart" ? "kart:" + r.kart : r.yontem || "banka", x = (m[y] ||= { yontem: y, toplam: 0, tek: 0, taksitli: 0 });
+      const y = r.tur === "kart" ? "kart:" + r.kart : r.yontem || "banka", x = (m[y] ||= { yontem: y, toplam: 0, tek: 0, taksitli: 0, belirsiz: 0 });
       x.toplam += r.tutar;
-      if (r.tur === "gider") x[r.grup ? "taksitli" : "tek"] += r.tutar;
+      if (r.tur === "gider") x[r.ekstre ? "belirsiz" : r.grup ? "taksitli" : "tek"] += r.tutar;
     }
     return Object.values(m).sort((a, b) => b.toplam - a.toplam);
   }
@@ -300,7 +331,7 @@
   function sik(d, gun) {
     const m = {}, bas = gunEkle(gun, -90);
     for (const r of d.kayitlar) {
-      if (r.tur !== "gider" || r.plan || r.grup || r.tarih < bas || r.tarih > gun) continue;
+      if (r.tur !== "gider" || r.plan || r.grup || r.ekstre || r.tarih < bas || r.tarih > gun) continue;
       const a = [r.kat, r.tip, (r.aciklama || "").toLocaleLowerCase("tr")].join("|"), x = (m[a] ||= { n: 0, son: r });
       x.n++;
       if (r.tarih >= x.son.tarih) x.son = r;
@@ -374,7 +405,7 @@
     if (!d.planlar.every((p) => p && p.id && tarihMi(p.baslangic) && tarihMi(p.itibaren) && para(p.tutar) && PERIYOT[p.periyot] && Array.isArray(p.islenen) &&
       (p.tur !== "kredi" || (Number.isInteger(p.taksit) && p.taksit > 0 && p.taksit <= 600)) &&
       (!p.eski || (para(p.eski.tutar) && p.eski.tutar > 0)) && (!p.program || (p.program.length === p.taksit && p.program.every((x) => tarihMi(x.tarih) && para(x.tutar)))))) hata("Yedekte bozuk bir plan var.");
-    if (!d.kartlar.every((k) => k && k.id && gun(k.kesim) && gun(k.odeme))) hata("Yedekte bozuk bir kart var.");
+    if (!d.kartlar.every((k) => k && k.id && gun(k.kesim) && gun(k.odeme) && (!k.ekstreler || Object.entries(k.ekstreler).every(([a, t]) => tarihMi(a + "-01") && para(t))))) hata("Yedekte bozuk bir kart var.");
     if (!d.kategoriler.every((k) => k && k.id && Array.isArray(k.tipler) && (k.butce === undefined || para(k.butce)))) hata("Yedekte bozuk bir kategori var.");
     if (d.kisiler === undefined) d.kisiler = [];
     if (!Array.isArray(d.kisiler) || !d.kisiler.every((k) => k && k.id && k.ad)) hata("Yedekte bozuk bir kişi var.");
@@ -416,7 +447,7 @@
     return d;
   }
 
-  const V = { SURUM, PERIYOT, HAZIR, otoMu, sik, taksitBilgi, kartDonem, acikDonem, yontemler, odemeGunleri, ics, bugun, gunEkle, ayEkle, fark, tarihMi, kurus, kimlik, bos, ornek, olayTarihi, planTutar, planli, kisiSuz, olaylar, planIsle, planOde,
+  const V = { SURUM, PERIYOT, HAZIR, otoMu, sik, ekstreEsitle, suregelenTaksit, taksitBilgi, kartDonem, acikDonem, yontemler, odemeGunleri, ics, bugun, gunEkle, ayEkle, fark, tarihMi, kurus, kimlik, bos, ornek, olayTarihi, planTutar, planli, kisiSuz, olaylar, planIsle, planOde,
     planGuncelle, aylikKarsilik, krediDurum, kartMi, kartDurum, giderMi, ozet, yaklasan, taksitlendir, aylar, ekle, dogrula, csv };
   if (typeof module !== "undefined" && module.exports) module.exports = V;
   else kok.V = V;
