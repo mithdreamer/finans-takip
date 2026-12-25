@@ -1,5 +1,5 @@
 // İnternetsiz açılış: önce ağdan güncel dosya, olmazsa son kopya. Kullanıcı verisi buradan geçmez.
-const AD = "finans-takip-v1";
+const AD = "finans-takip-v2";
 const DOSYALAR = ["./", "index.html", "stil.css", "veri.js", "uygulama.js", "uygulama.webmanifest", "simge-192.png", "simge-512.png", "simge-apple.png"];
 self.addEventListener("install", (e) => {
   self.skipWaiting();

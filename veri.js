@@ -13,6 +13,18 @@
   };
 
   // ---- Tarih ----
+  // Tek dokunuşla eklenen hazır planlar: [ad, kategori, tip, tutarı değişken mi]. Fiyatlar sık değiştiği için yazılmaz.
+  const HAZIR = {
+    abonelik: [
+      ...["Netflix", "Amazon Prime", "Disney+", "HBO Max", "YouTube Premium", "Apple TV", "TOD", "Gain", "Exxen"].map((a) => [a, "abonelik", "Dizi ve film"]),
+      ...["Spotify", "Apple Music", "YouTube Music"].map((a) => [a, "abonelik", "Müzik"]),
+      ...["iCloud+", "Google One", "OneDrive"].map((a) => [a, "abonelik", "Bulut depolama"]),
+      ...["ChatGPT", "Claude", "Microsoft 365", "Canva", "Adobe"].map((a) => [a, "abonelik", "Yazılım"]),
+      ...["PlayStation Plus", "Xbox Game Pass"].map((a) => [a, "abonelik", "Oyun"]), ["Spor salonu", "abonelik", "Spor salonu"],
+    ],
+    sabit: [["Ev kirası", "ev", "Kira"], ["Aidat", "ev", "Aidat"], ["Elektrik", "fatura", "Elektrik", true], ["Su", "fatura", "Su", true], ["Doğalgaz", "fatura", "Doğalgaz", true],
+      ["İnternet", "fatura", "İnternet"], ["Cep telefonu", "fatura", "Telefon", true], ["Okul", "egitim", "Okul"], ["Kurs", "egitim", "Kurs"], ["Sağlık sigortası", "saglik", "Sigorta"], ["Otopark", "ulasim", "Otopark"]],
+  };
   const iki = (n) => String(n).padStart(2, "0");
   const iso = (y, a, g) => `${y}-${iki(a)}-${iki(g)}`;
   const bugun = () => { const d = new Date(); return iso(d.getFullYear(), d.getMonth() + 1, d.getDate()); };
@@ -93,6 +105,8 @@
     }
     return sonuc;
   }
+  // Tutarı her dönem değişen plan (elektrik gibi) kendiliğinden ödendi sayılmaz; öderken gerçek tutar sorulur.
+  const otoMu = (p) => kartMi(p.yontem) || !!(p.otomatik && !p.degisken);
   const kartMi = (yontem) => String(yontem || "").startsWith("kart:");
   function plandanKayit(p, o, durum) {
     return {
@@ -104,7 +118,7 @@
   function planIsle(d, gun) {
     let n = 0;
     for (const p of d.planlar) for (const o of olaylar(p, gun)) {
-      const oto = p.tur === "gelir" || p.otomatik || kartMi(p.yontem);
+      const oto = p.tur === "gelir" || otoMu(p);
       d.kayitlar.push(plandanKayit(p, o, oto ? "odendi" : "bekliyor"));
       p.islenen.push(o.i);
       n++;
@@ -122,6 +136,8 @@
   // Takvimi değişen planın işlenmiş dönemi yeniden üretmemesi için başlangıç sınırını ileri alır.
   function planGuncelle(d, p, yeni, gun) {
     const takvim = ["baslangic", "periyot"].some((a) => yeni[a] !== undefined && yeni[a] !== p[a]);
+    // Eski fiyattan ödeme yapılmışsa fiyat değişimini hatırla.
+    if (yeni.tutar && p.tutar && yeni.tutar !== p.tutar && !p.program && d.kayitlar.some((r) => r.plan === p.id)) p.eski = { tutar: p.tutar, tarih: gun };
     Object.assign(p, yeni);
     if (!takvim) return;
     const son = d.kayitlar.filter((r) => r.plan === p.id).map((r) => r.tarih).sort().pop();
@@ -222,7 +238,7 @@
       l.push({ cins: "kayit", id: r.id, tarih: r.tarih, ad: r.aciklama, tutar: r.tutar, kat: r.kat, kisi: r.kisi });
     for (const p of d.planlar) {
       if (p.tur !== "gelir") for (const o of olaylar(p, son))
-        l.push({ cins: "plan", id: p.id, sira: o.i, tarih: o.tarih, tutar: planTutar(p, o.i), kat: p.kat, kisi: p.kisi, oto: !!p.otomatik || kartMi(p.yontem),
+        l.push({ cins: "plan", id: p.id, sira: o.i, tarih: o.tarih, tutar: planTutar(p, o.i), kat: p.kat, kisi: p.kisi, oto: otoMu(p),
           ad: p.ad + (p.taksit ? ` ${o.i + 1}/${p.taksit}` : "") });
       if (p.tur === "kredi" && !p.durduruldu) {
         const b = sonTaksit(p);
@@ -236,6 +252,41 @@
         if (s.sonOdeme <= son) l.push({ cins: "kart", id: k.id, tarih: s.sonOdeme, ad: k.ad + " ekstresi", tutar: s.ekstre, kat: "kart", kisi: k.kisi });
     }
     return l.sort((a, b) => (a.tarih < b.tarih ? -1 : a.tarih > b.tarih ? 1 : 0));
+  }
+
+  // Sık girilen giderler (son 90 günde en az iki kez): tek dokunuşla forma doldurmak için.
+  function sik(d, gun) {
+    const m = {}, bas = gunEkle(gun, -90);
+    for (const r of d.kayitlar) {
+      if (r.tur !== "gider" || r.plan || r.grup || r.tarih < bas || r.tarih > gun) continue;
+      const a = [r.kat, r.tip, (r.aciklama || "").toLocaleLowerCase("tr")].join("|"), x = (m[a] ||= { n: 0, son: r });
+      x.n++;
+      if (r.tarih >= x.son.tarih) x.son = r;
+    }
+    return Object.values(m).filter((x) => x.n > 1).sort((a, b) => b.n - a.n).slice(0, 5).map((x) => x.son);
+  }
+
+  // Hatırlatılacak ödeme günleri (12 ay). Tutar verilmez; takvim ve kilit ekranı başkalarına görünebilir.
+  function odemeGunleri(d, gun) {
+    const gunler = {}, son = ayEkle(gun, 12), koy = (t, ad) => { if (t >= gun && t <= son) (gunler[t] ||= []).push(ad); };
+    for (const r of d.kayitlar) if (r.tur === "gider" && r.durum === "bekliyor") koy(r.tarih, r.aciklama || r.tip || "Ödeme");
+    for (const p of d.planlar) if (p.tur !== "gelir") for (const o of olaylar(p, son)) koy(o.tarih, p.ad + (p.taksit ? ` ${o.i + 1}/${p.taksit}` : ""));
+    for (const k of d.kartlar) for (let i = 0; i <= 12; i++) koy(ayEkle(gun, i, k.odeme), k.ad + " son ödeme");
+    return gunler;
+  }
+  function ics(d, gun) {
+    const gunler = odemeGunleri(d, gun);
+    const kac = (s) => s.replace(/[\\;,]/g, "\\$&").replace(/\s+/g, " "), g = (t) => t.replace(/-/g, "");
+    // Satırlar en çok 75 bayt olabilir; uzunlar bölünür.
+    const bol = (s) => { let c = "", n = 0; for (const h of s) { const b = h.codePointAt(0) < 128 ? 1 : h.codePointAt(0) < 2048 ? 2 : h.length > 1 ? 4 : 3; if (n + b > 73) { c += "\r\n "; n = 1; } c += h; n += b; } return c; };
+    const l = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Finans Takip//TR", "CALSCALE:GREGORIAN"];
+    for (const t of Object.keys(gunler).sort()) {
+      const a = gunler[t];
+      l.push("BEGIN:VEVENT", `UID:${g(t)}@finans-takip`, `DTSTAMP:${g(gun)}T000000Z`, `DTSTART;VALUE=DATE:${g(t)}`, `DTEND;VALUE=DATE:${g(gunEkle(t, 1))}`,
+        `SUMMARY:${kac(a.length > 1 ? `${a.length} ödeme: ${a.join(", ")}` : `Ödeme: ${a[0]}`)}`, "TRANSP:TRANSPARENT",
+        "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:Yarın ödeme günü", "TRIGGER:-PT15H", "END:VALARM", "END:VEVENT");
+    }
+    return { gun: Object.keys(gunler).length, metin: [...l, "END:VCALENDAR", ""].map(bol).join("\r\n") };
   }
 
   // Taksitli alışveriş: toplamı böler, kuruş farkı ilk taksite eklenir.
@@ -280,9 +331,9 @@
     if (!d.kayitlar.every((r) => r && r.id && tarihMi(r.tarih) && para(r.tutar) && ["gider", "gelir", "kart"].includes(r.tur) && (r.odeme === undefined || tarihMi(r.odeme)))) hata("Yedekte bozuk bir kayıt var.");
     if (!d.planlar.every((p) => p && p.id && tarihMi(p.baslangic) && tarihMi(p.itibaren) && para(p.tutar) && PERIYOT[p.periyot] && Array.isArray(p.islenen) &&
       (p.tur !== "kredi" || (Number.isInteger(p.taksit) && p.taksit > 0 && p.taksit <= 600)) &&
-      (!p.program || (p.program.length === p.taksit && p.program.every((x) => tarihMi(x.tarih) && para(x.tutar)))))) hata("Yedekte bozuk bir plan var.");
+      (!p.eski || (para(p.eski.tutar) && p.eski.tutar > 0)) && (!p.program || (p.program.length === p.taksit && p.program.every((x) => tarihMi(x.tarih) && para(x.tutar)))))) hata("Yedekte bozuk bir plan var.");
     if (!d.kartlar.every((k) => k && k.id && gun(k.kesim) && gun(k.odeme))) hata("Yedekte bozuk bir kart var.");
-    if (!d.kategoriler.every((k) => k && k.id && Array.isArray(k.tipler))) hata("Yedekte bozuk bir kategori var.");
+    if (!d.kategoriler.every((k) => k && k.id && Array.isArray(k.tipler) && (k.butce === undefined || para(k.butce)))) hata("Yedekte bozuk bir kategori var.");
     if (d.kisiler === undefined) d.kisiler = [];
     if (!Array.isArray(d.kisiler) || !d.kisiler.every((k) => k && k.id && k.ad)) hata("Yedekte bozuk bir kişi var.");
     const v = bos();
@@ -323,7 +374,7 @@
     return d;
   }
 
-  const V = { SURUM, PERIYOT, bugun, gunEkle, ayEkle, fark, tarihMi, kurus, kimlik, bos, ornek, olayTarihi, planTutar, planli, kisiSuz, olaylar, planIsle, planOde,
+  const V = { SURUM, PERIYOT, HAZIR, otoMu, sik, odemeGunleri, ics, bugun, gunEkle, ayEkle, fark, tarihMi, kurus, kimlik, bos, ornek, olayTarihi, planTutar, planli, kisiSuz, olaylar, planIsle, planOde,
     planGuncelle, aylikKarsilik, krediDurum, kartMi, kartDurum, giderMi, ozet, yaklasan, taksitlendir, aylar, ekle, dogrula, csv };
   if (typeof module !== "undefined" && module.exports) module.exports = V;
   else kok.V = V;

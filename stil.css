@@ -77,6 +77,8 @@ button.gun { width: calc(100% - 8px); min-height: 44px; align-items: center; col
 .satir[aria-current] { color: var(--ana); font-weight: 700; }
 .cubuk { display: block; height: 6px; border-radius: 3px; background: var(--zemin); overflow: hidden; margin-top: 6px; }
 .cubuk i { display: block; height: 100%; background: var(--ana); border-radius: 3px; }
+.cubuk.asti i { background: var(--gider); }
+.uyari { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--uyari-acik); color: var(--uyari); }
 .bos { text-align: center; padding: 26px 12px; color: var(--soluk); }
 .bos .dugme { margin-top: 14px; }
 
@@ -90,6 +92,8 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 dialog form { padding: 8px 18px 0; }
 dialog form > .dugmeler:last-child { padding-bottom: 20px; }
 .sabit { position: sticky; bottom: 0; z-index: 1; margin: 16px -18px 0; padding: 12px 18px calc(14px + env(safe-area-inset-bottom)); background: var(--kart); }
+.sabit.cift { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.sabit.cift .dugme { padding: 0 8px; line-height: 1.25; }
 .sayfa-ust { position: sticky; top: 0; z-index: 1; background: var(--kart); display: flex; justify-content: space-between; align-items: center; padding: 8px 0; }
 @media (min-width: 640px) { dialog { margin: auto; border-radius: 22px; } }
 .alan { display: block; margin-top: 16px; border: 0; padding: 0; min-width: 0; }
